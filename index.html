@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check-In Log — MoneyMaker (standalone)</title>
+<style>
+  :root{ --bg:#14120e; --panel:#1e1b15; --panel2:#26221a; --line:#3a342a; --text:#f2ead8; --muted:#b8ab8d; --gold:#d4af37; --gold-dk:#8a6d1f; --red:#e5534b; --green:#3fb950; --amber:#d29922; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(180deg,#211d15,#181510);border-bottom:2px solid var(--gold-dk);padding:14px 18px}
+  header h1{margin:0;font-size:21px;color:var(--gold);letter-spacing:.4px}
+  header .sub{color:var(--muted);font-size:13px;margin-top:2px}
+  main{max-width:1000px;margin:0 auto;padding:16px}
+  .stats{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:110px}
+  .stat b{display:block;font-size:20px;color:var(--gold)} .stat span{font-size:12px;color:var(--muted)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+  .btn{min-height:44px;padding:10px 16px;border-radius:9px;border:1px solid var(--gold-dk);background:var(--panel2);color:var(--text);font-size:14px;cursor:pointer}
+  .btn:hover{border-color:var(--gold)} .btn-gold{background:var(--gold);color:#191407;font-weight:700;border-color:var(--gold)}
+  .btn-danger{border-color:var(--red);color:var(--red)}
+  input,select,textarea{background:#100e0a;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;min-height:44px}
+  textarea{min-height:64px;width:100%}
+  label{font-size:13px;color:var(--muted);display:block;margin:8px 0 3px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}
+  .card h3{margin:0 0 8px;font-size:16px;color:var(--gold)}
+  .sec{margin:5px 0}.sec b{color:var(--gold);font-size:12px;letter-spacing:.6px}
+  .meta{color:var(--muted);font-size:13px}
+  .hidden{display:none}.small{font-size:12px;color:var(--muted)}
+  .blockbox{background:#3d1512;border:1px solid var(--red);border-radius:10px;padding:10px 14px;margin:10px 0;font-size:14px}
+  a{color:var(--gold)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Check-In Log</h1>
+  <div class="sub">MoneyMaker — Standalone build (no Meta/Muse runtime) · Her locked check-in format: COMPLETED / FINDINGS / FILED WHERE / AWAITING APPROVAL / BLOCKED / NEXT — no section skipped; write NONE or NOT CHECKED</div>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+  <div class="toolbar">
+    <button class="btn btn-gold" id="btnNew">+ New check-in</button>
+    <input id="q" type="search" placeholder="Search check-ins…" style="flex:1;min-width:180px">
+    <button class="btn" id="btnMd">Export Markdown</button>
+    <button class="btn" id="btnExport">Export JSON</button>
+    <button class="btn" id="btnImport">Import JSON</button>
+    <input type="file" id="fileImport" accept=".json" class="hidden">
+    <button class="btn btn-danger" id="btnReset">Clear all</button>
+  </div>
+  <div id="editor"></div>
+  <div id="list"></div>
+  <p class="small">One canonical log — no duplicate diverging copies. Data lives in this browser (localStorage) — export JSON/Markdown to file it (Drive PLAN-AND-LOG stays the planning board).</p>
+</main>
+
+<script src="app.js"></script>
+<script>
+"use strict";
+var KEY = "mm_checkin_log_v1";
+var entries = load();
+function load(){ try{ var raw = localStorage.getItem(KEY); if(raw) return JSON.parse(raw); }catch(e){} return []; }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(entries)); }catch(e){} }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function byId(id){ for(var i=0;i<entries.length;i++) if(entries[i].id===id) return entries[i]; return null; }
+function dl(name, text, type){ var blob = new Blob([text], {type:type}); var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href); }
+
+function render(){
+  var awaiting = entries.filter(function(e){ return String(e.awaiting_approval||"").trim() && !/^(NONE|NOT CHECKED)$/i.test(String(e.awaiting_approval).trim()); }).length;
+  var blocked = entries.filter(function(e){ return String(e.blocked||"").trim() && !/^(NONE|NOT CHECKED)$/i.test(String(e.blocked).trim()); }).length;
+  document.getElementById("stats").innerHTML =
+    [["Check-ins",entries.length],["With items awaiting approval",awaiting],["With blockers",blocked],["Latest", entries.length ? entries.map(function(e){return e.date;}).sort().pop() : "—"]]
+    .map(function(x){ return '<div class="stat"><b>'+esc(x[1])+'</b><span>'+x[0]+'</span></div>'; }).join("");
+  var q = document.getElementById("q").value.toLowerCase();
+  var sorted = entries.slice().sort(function(a,b){ return String(b.date).localeCompare(String(a.date)); });
+  var html = "";
+  sorted.forEach(function(e){
+    if(q && JSON.stringify(e).toLowerCase().indexOf(q)<0) return;
+    html += '<div class="card"><h3>Check-in — '+esc(e.date)+' <span class="meta">('+esc(e.author||"")+' · '+esc(e.id)+')</span></h3>'
+      + MMCheckin.SECTIONS.map(function(s){ return '<div class="sec"><b>'+MMCheckin.LABELS[s]+':</b> '+esc(e[s])+'</div>'; }).join("")
+      + '<div class="toolbar"><button class="btn" data-edit="'+esc(e.id)+'">Edit</button><button class="btn btn-danger" data-del="'+esc(e.id)+'">Delete</button></div></div>';
+  });
+  document.getElementById("list").innerHTML = html || '<div class="card">No check-ins logged yet.</div>';
+  document.querySelectorAll("[data-edit]").forEach(function(b){ b.onclick = function(){ openEditor(b.getAttribute("data-edit")); }; });
+  document.querySelectorAll("[data-del]").forEach(function(b){ b.onclick = function(){ if(confirm("Delete this check-in?")){ entries = entries.filter(function(x){ return x.id!==b.getAttribute("data-del"); }); save(); render(); } }; });
+}
+
+function openEditor(id){
+  var e = byId(id); if(!e) return;
+  var fields = MMCheckin.SECTIONS.map(function(s){
+    return '<label>'+MMCheckin.LABELS[s]+' (required — NONE / NOT CHECKED if empty)</label><textarea id="e_'+s+'">'+esc(e[s]||"")+'</textarea>';
+  }).join("");
+  document.getElementById("editor").innerHTML =
+  '<div class="card" style="border-color:var(--gold-dk)"><h3>'+(id?"Edit":"New")+' check-in</h3>'
+  + '<label>Date</label><input id="e_date" type="date" value="'+esc(e.date||"")+'" style="width:100%">'
+  + '<label>Author</label><input id="e_author" value="'+esc(e.author||"MoneyMaker")+'" style="width:100%">'
+  + fields
+  + '<div class="toolbar"><button class="btn btn-gold" id="e_save">Save check-in</button><button class="btn" id="e_close">Cancel</button></div><div id="e_msg"></div></div>';
+  document.getElementById("e_save").onclick = function(){
+    var ne = { id: e.id, date: document.getElementById("e_date").value, author: document.getElementById("e_author").value };
+    MMCheckin.SECTIONS.forEach(function(s){ ne[s] = document.getElementById("e_"+s).value; });
+    var errs = MMCheckin.validateEntry(ne);
+    if(errs.length){ document.getElementById("e_msg").innerHTML = '<div class="blockbox">'+errs.map(esc).join("<br>")+'</div>'; return; }
+    var idx = entries.indexOf(e); if(idx>=0) entries[idx] = ne; else entries.push(ne);
+    save(); document.getElementById("editor").innerHTML = ""; render();
+  };
+  document.getElementById("e_close").onclick = function(){ document.getElementById("editor").innerHTML = ""; };
+  document.getElementById("editor").scrollIntoView({behavior:"smooth"});
+}
+
+document.getElementById("btnNew").onclick = function(){
+  var e = { id: "CI-" + Date.now().toString(36).toUpperCase(), date: new Date().toISOString().slice(0,10), author: "MoneyMaker", completed:"", findings:"", filed_where:"", awaiting_approval:"", blocked:"", next:"" };
+  entries.push(e); openEditor(e.id);
+  // unsaved shell: remove if the editor is cancelled without saving is handled by validation on save; drop shell on cancel:
+  document.getElementById("e_close").onclick = function(){ entries = entries.filter(function(x){ return x.id!==e.id; }); document.getElementById("editor").innerHTML=""; render(); };
+};
+document.getElementById("q").oninput = render;
+document.getElementById("btnMd").onclick = function(){ dl("check-in-log.md", MMCheckin.logToMarkdown(entries), "text/markdown"); };
+document.getElementById("btnExport").onclick = function(){ dl("check-in-log-export.json", JSON.stringify(entries, null, 1), "application/json"); };
+document.getElementById("btnImport").onclick = function(){ document.getElementById("fileImport").click(); };
+document.getElementById("fileImport").onchange = function(ev){
+  var f = ev.target.files[0]; if(!f) return;
+  f.text().then(function(t){ try{ var data = JSON.parse(t); if(Array.isArray(data)){ entries = data; save(); render(); alert("Imported "+data.length+" check-ins."); } else alert("Import failed: expected a JSON array."); }catch(e){ alert("Import failed: "+e.message); } });
+};
+document.getElementById("btnReset").onclick = function(){ if(confirm("Clear all check-ins?")){ entries = []; save(); render(); } };
+render();
+</script>
+</body>
+</html>
